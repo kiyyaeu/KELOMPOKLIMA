@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ORGANDA V2 PRO</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- FontAwesome untuk Ikon -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- React & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  
+  <!-- Babel untuk kompilasi JSX di browser -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Styling Khusus -->
+  <style>
+    @import url('https://fonts.cdnfonts.com/css/times-new-roman');
+    .font-times { font-family: 'Times New Roman', Times, serif !important; }
+    
+    @media print {
+      body { background: white !important; margin: 0 !important; }
+      .no-print { display: none !important; }
+      .no-print-element { display: none !important; }
+      .print-area { box-shadow: none !important; margin: 0 !important; padding: 0 !important; width: 100% !important; }
+      
+      /* Reset input elements for print */
+      input, select, textarea { 
+        border: none !important; 
+        background: transparent !important; 
+        color: black !important; 
+        padding: 0 !important; 
+        font-size: 12pt !important; 
+        appearance: none; 
+        -webkit-appearance: none; 
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 font-sans text-slate-800 min-h-screen">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useRef } = React;
+
+    // --- Helper: Format Rupiah ---
+    const formatRupiah = (number) => {
+      return new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        minimumFractionDigits: 0
+      }).format(number);
+    };
+
+    function App() {
+      // --- KONFIGURASI PENTING ---
+      const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxVhLg_9u8sqfQL9GyOd9WgoeVf1yh-f5aKxwh9RYuRDGp5oKcvQy0jxQwJC9Nzdqfc/exec"; 
+
+      // --- States ---
+      const [isSaving, setIsSaving] = useState(false);
+      const [kopType, setKopType] = useState('text'); 
+      const [kopSuratImage, setKopSuratImage] = useState(null);
+      
+      // States untuk Logo
+      const [logoKiri, setLogoKiri] = useState(null);
+      const [logoKanan, setLogoKanan] = useState(null);
+      const [sizeKiri, setSizeKiri] = useState(80); 
+      const [sizeKanan, setSizeKanan] = useState(80); 
+      
+      const [kopText, setKopText] = useState({
+        baris1: 'NAMA ORGANISASI',
+        baris2: 'DINAS PENDIDIKAN',
+        baris3: 'SMA NEGERI CONTOH WATANSOPPENG',
+        alamat: 'Jalan Samudra No. 2 Telepon (0484) 21029 Watansoppeng - 90811'
+      });
+      
+      // Lampiran dikosongkan sesuai permintaan
+      const [lampiran, setLampiran] = useState("");
+      const [items, setItems] = useState([
+        { id: '1', name: 'Konsumsi Rapat', volume: 10, satuan: 'Kotak', unitPrice: 25000, totalPrice: 250000 },
+      ]);
+      const [newItem, setNewItem] = useState({ name: '', volume: 1, satuan: 'Buah', unitPrice: 0 });
+      
+      const [signatures, setSignatures] = useState({
+        locationDate: 'Watansoppeng, ' + new Date().toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' }),
+        ketuaJabatan: 'Ketua Panitia',
+        ketuaName: 'Masukkan nama',
+        ketuaIdLabel: 'NIS', 
+        ketuaNis: '-',
+        bendaharaJabatan: 'Bendahara',
+        bendaharaName: 'Masukkan nama',
+        bendaharaIdLabel: 'NIS', 
+        bendaharaNis: '-' ,
+        eccJabatan: 'Ketua ECC',
+        eccName: 'Masukkan nama',
+        eccIdLabel: 'NIS', 
+        eccNis: '-'
+      });
+
+      const printRef = useRef(null);
+
+      // --- Handlers ---
+      const handleAddItem = (e) => {
+        e.preventDefault();
+        if (!newItem.name.trim()) return;
+        const itemToAdd = {
+          id: Date.now().toString(),
+          ...newItem,
+          totalPrice: newItem.volume * newItem.unitPrice
+        };
+        setItems([...items, itemToAdd]);
+        setNewItem({ name: '', volume: 1, satuan: 'Buah', unitPrice: 0 });
+      };
+
+      const handleDeleteItem = (id) => {
+        setItems(items.filter(item => item.id !== id));
+      };
+
+      const handleImageUpload = (e, setter) => {
+        const file = e.target.files[0];
+        if (file) {
+          const reader = new FileReader();
+          reader.onloadend = () => setter(reader.result);
+          reader.readAsDataURL(file);
+        }
+      };
+
+      const handleSignatureChange = (field, value) => {
+        setSignatures(prev => ({ ...prev, [field]: value }));
+      };
+
+      const handleKopChange = (field, value) => {
+        setKopText(prev => ({ ...prev, [field]: value }));
+      };
+
+      // --- Export Functions ---
+      const downloadExcel = () => {
+        const total = items.reduce((acc, curr) => acc + curr.totalPrice, 0);
+        let tableHtml = `
+          <html>
+          <head><meta charset="utf-8"></head>
+          <body>
+            <table>
+              <tr><th colspan="6" style="font-size: 16px;">${kopText.baris3}</th></tr>
+              <tr><th colspan="6">RINCIAN DANA</th></tr>
+              <tr><td colspan="6">Lampiran: ${lampiran}</td></tr>
+              <tr><td colspan="6"></td></tr>
+              <tr style="background-color: #eeeeee; font-weight: bold; border: 1px solid black;">
+                <th border="1">No</th><th border="1">Nama Barang</th><th border="1">Vol</th><th border="1">Satuan</th><th border="1">Harga Satuan</th><th border="1">Total</th>
+              </tr>
+              ${items.map((item, index) => `
+                <tr>
+                  <td border="1" align="center">${index + 1}</td>
+                  <td border="1">${item.name}</td>
+                  <td border="1" align="center">${item.volume}</td>
+                  <td border="1" align="center">${item.satuan}</td>
+                  <td border="1" align="right">${item.unitPrice}</td>
+                  <td border="1" align="right">${item.totalPrice}</td>
+                </tr>
+              `).join('')}
+              <tr style="font-weight: bold;">
+                <td border="1" colspan="5" align="center">TOTAL</td>
+                <td border="1" align="right">${total}</td>
+              </tr>
+            </table>
+          </body>
+          </html>
+        `;
+        const blob = new Blob([tableHtml], { type: 'application/vnd.ms-excel' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Laporan_Keuangan_${Date.now()}.xls`;
+        a.click();
+      };
+
+      const downloadWord = () => {
+        const printElement = document.getElementById('printable-content');
+        const clone = printElement.cloneNode(true);
+        
+        const inputs = clone.querySelectorAll('input');
+        inputs.forEach(input => {
+          const span = document.createElement('span');
+          span.textContent = input.value || '';
+          input.parentNode.replaceChild(span, input);
+        });
+
+        const noPrints = clone.querySelectorAll('.no-print-element');
+        noPrints.forEach(el => el.remove());
+        
+        const printOnlySpans = clone.querySelectorAll('.print\\:inline');
+        printOnlySpans.forEach(el => el.remove());
+
+        const content = clone.innerHTML;
+        
+        const styles = `
+          <style>
+            @page { size: A4; margin: 2cm; }
+            body { font-family: 'Times New Roman', serif; font-size: 12pt; }
+            table.data-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; border: 1px solid black; }
+            table.data-table th, table.data-table td { border: 1px solid black; padding: 5px; font-size: 12pt; }
+            table.layout-table { width: 100%; border: none !important; border-collapse: collapse; }
+            table.layout-table th, table.layout-table td { border: none !important; padding: 0; }
+            .text-center { text-align: center; }
+            .text-right { text-align: right; }
+            .font-bold { font-weight: bold; }
+            .underline { text-decoration: underline; }
+          </style>
+        `;
+        
+        const header = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+                        <head><meta charset='utf-8'>${styles}</head><body>`;
+        const footer = "</body></html>";
+        const sourceHTML = header + content + footer;
+        
+        const blob = new Blob(['\ufeff', sourceHTML], { type: 'application/msword' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Dokumen_Keuangan_${Date.now()}.doc`;
+        a.click();
+      };
+
+      const syncToCloud = async () => {
+        if (!GAS_WEB_APP_URL) return;
+        setIsSaving(true);
+        const payload = {
+          action: "saveTransaction",
+          transactionId: "TRX-" + Date.now(),
+          items: items,
+          timestamp: new Date().toISOString()
+        };
+        try {
+          const response = await fetch(GAS_WEB_APP_URL, { method: "POST", body: JSON.stringify(payload) });
+          const result = await response.json();
+          if (result.status === "success") { alert("✅ Berhasil disimpan ke Cloud!"); }
+        } catch (error) { alert("❌ Gagal Sinkronisasi."); } finally { setIsSaving(false); }
+      };
+
+      const grandTotal = items.reduce((acc, curr) => acc + curr.totalPrice, 0);
+
+      return (
+        <div className="min-h-screen bg-slate-50 font-sans text-slate-800">
+          <header className="bg-white border-b border-slate-200 sticky top-0 z-30 no-print shadow-sm">
+            <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-blue-700">
+                <i className="fa-solid fa-file-lines text-2xl"></i>
+                <h1 className="text-xl font-bold tracking-tight">ORGANDA V2 PRO</h1>
+              </div>
+              <div className="flex items-center gap-2">
+                <button onClick={downloadExcel} className="flex items-center gap-2 text-xs font-bold bg-green-600 text-white px-3 py-2 rounded-lg hover:bg-green-700 transition-colors">
+                  <i className="fa-solid fa-file-excel"></i> Excel
+                </button>
+                <button onClick={downloadWord} className="flex items-center gap-2 text-xs font-bold bg-blue-500 text-white px-3 py-2 rounded-lg hover:bg-blue-600 transition-colors">
+                  <i className="fa-solid fa-download"></i> Word
+                </button>
+                <button onClick={syncToCloud} disabled={isSaving} className={`flex items-center gap-2 text-xs font-bold px-3 py-2 rounded-lg transition-all bg-slate-800 text-white hover:bg-slate-900`}>
+                  {isSaving ? <i className="fa-solid fa-circle-notch fa-spin"></i> : <i className="fa-solid fa-cloud"></i>} Sync
+                </button>
+                <button onClick={() => window.print()} className="flex items-center gap-2 text-xs font-bold bg-blue-700 text-white px-3 py-2 rounded-lg hover:bg-blue-800 transition-colors">
+                  <i className="fa-solid fa-print"></i> Cetak
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <main className="max-w-7xl mx-auto px-4 py-8 flex flex-col lg:flex-row gap-8 items-start">
+            {/* Sidebar Controls */}
+            <aside className="w-full lg:w-[350px] shrink-0 space-y-6 no-print overflow-y-auto max-h-[calc(100vh-100px)] pr-2 pb-10">
+              
+              {/* Menu Kop & Logo */}
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h3 className="font-semibold text-slate-800 mb-4 flex items-center gap-2 text-sm">
+                  <i className="fa-solid fa-image text-blue-500"></i> Kop & Logo
+                </h3>
+                
+                <div className="flex gap-2 mb-4 p-1 bg-slate-100 rounded-lg text-[10px]">
+                  <button onClick={() => setKopType('text')} className={`flex-1 py-1.5 rounded-md ${kopType === 'text' ? 'bg-white shadow text-blue-600 font-bold' : 'text-slate-500'}`}>TEKS</button>
+                  <button onClick={() => setKopType('image')} className={`flex-1 py-1.5 rounded-md ${kopType === 'image' ? 'bg-white shadow text-blue-600 font-bold' : 'text-slate-500'}`}>GAMBAR</button>
+                </div>
+
+                {kopType === 'text' ? (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-2">
+                        <label className="flex flex-col items-center justify-center p-2 border border-dashed border-slate-300 rounded cursor-pointer hover:bg-slate-50">
+                          <i className="fa-regular fa-image text-slate-400"></i>
+                          <span className="text-[8px] mt-1 font-bold">Logo Kiri</span>
+                          <input type="file" className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, setLogoKiri)} />
+                        </label>
+                        {logoKiri && <input type="range" min="40" max="150" value={sizeKiri} onChange={(e) => setSizeKiri(parseInt(e.target.value))} className="w-full h-1.5 accent-blue-600" />}
+                      </div>
+                      <div className="space-y-2">
+                        <label className="flex flex-col items-center justify-center p-2 border border-dashed border-slate-300 rounded cursor-pointer hover:bg-slate-50">
+                          <i className="fa-regular fa-image text-slate-400"></i>
+                          <span className="text-[8px] mt-1 font-bold">Logo Kanan</span>
+                          <input type="file" className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, setLogoKanan)} />
+                        </label>
+                        {logoKanan && <input type="range" min="40" max="150" value={sizeKanan} onChange={(e) => setSizeKanan(parseInt(e.target.value))} className="w-full h-1.5 accent-blue-600" />}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 bg-slate-50 p-3 rounded-lg border border-slate-100">
+                      <div className="flex items-center gap-1 mb-1 text-blue-600">
+                        <i className="fa-solid fa-pen-to-square text-[10px]"></i>
+                        <span className="text-[10px] font-bold uppercase">Editor Teks Kop</span>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[9px] font-bold text-slate-400 uppercase">Baris 1</label>
+                        <input type="text" value={kopText.baris1} onChange={(e)=>handleKopChange('baris1', e.target.value)} className="w-full text-[10px] p-2 border border-slate-200 rounded" />
+                        <label className="text-[9px] font-bold text-slate-400 uppercase">Baris 2</label>
+                        <input type="text" value={kopText.baris2} onChange={(e)=>handleKopChange('baris2', e.target.value)} className="w-full text-[10px] p-2 border border-slate-200 rounded" />
+                        <label className="text-[9px] font-bold text-slate-400 uppercase">Baris 3</label>
+                        <input type="text" value={kopText.baris3} onChange={(e)=>handleKopChange('baris3', e.target.value)} className="w-full text-[10px] p-2 border border-slate-200 rounded font-bold" />
+                        <label className="text-[9px] font-bold text-slate-400 uppercase">Alamat</label>
+                        <textarea value={kopText.alamat} onChange={(e)=>handleKopChange('alamat', e.target.value)} className="w-full text-[10px] p-2 border border-slate-200 rounded h-16 resize-none" />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50 transition-all">
+                      <i className="fa-solid fa-upload text-2xl text-slate-400 mb-2"></i>
+                      <span className="text-xs font-medium text-slate-600">Upload Gambar Kop Surat</span>
+                      <input type="file" className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, setKopSuratImage)} />
+                    </label>
+                    {kopSuratImage && (
+                      <div className="relative group">
+                        <img src={kopSuratImage} className="w-full rounded border border-slate-200 shadow-sm" alt="Preview Kop" />
+                        <button onClick={() => setKopSuratImage(null)} className="absolute -top-2 -right-2 bg-red-500 text-white p-1 rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-opacity">
+                          <i className="fa-solid fa-trash text-[10px]"></i>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Menu Edit Penandatangan */}
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h3 className="font-semibold text-slate-800 mb-4 flex items-center gap-2 text-sm">
+                  <i className="fa-solid fa-users text-blue-500"></i> Nama & Jabatan
+                </h3>
+                <div className="space-y-5">
+                  {/* Pihak 1 */}
+                  <div className="space-y-2 border-b pb-3">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Pihak 1 (Kiri)</label>
+                    <input type="text" value={signatures.ketuaJabatan} onChange={(e) => handleSignatureChange('ketuaJabatan', e.target.value)} className="w-full text-[10px] p-2 border border-slate-100 rounded italic bg-slate-50 mb-1" />
+                    <input type="text" value={signatures.ketuaName} onChange={(e) => handleSignatureChange('ketuaName', e.target.value)} className="w-full text-xs p-2 border border-slate-200 rounded" />
+                    <div className="flex gap-2">
+                      <select 
+                        value={signatures.ketuaIdLabel} 
+                        onChange={(e) => handleSignatureChange('ketuaIdLabel', e.target.value)}
+                        className="text-[10px] p-2 border border-slate-200 rounded bg-slate-50 font-bold"
+                      >
+                        <option value="NIS">NIS</option>
+                        <option value="NIP">NIP</option>
+                      </select>
+                      <input type="text" value={signatures.ketuaNis} onChange={(e) => handleSignatureChange('ketuaNis', e.target.value)} className="flex-1 text-[10px] p-2 border border-slate-200 rounded" />
+                    </div>
+                  </div>
+
+                  {/* Pihak 2 */}
+                  <div className="space-y-2 border-b pb-3">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Pihak 2 (Kanan)</label>
+                    <input type="text" value={signatures.bendaharaJabatan} onChange={(e) => handleSignatureChange('bendaharaJabatan', e.target.value)} className="w-full text-[10px] p-2 border border-slate-100 rounded italic bg-slate-50 mb-1" />
+                    <input type="text" value={signatures.bendaharaName} onChange={(e) => handleSignatureChange('bendaharaName', e.target.value)} className="w-full text-xs p-2 border border-slate-200 rounded" />
+                    <div className="flex gap-2">
+                      <select 
+                        value={signatures.bendaharaIdLabel} 
+                        onChange={(e) => handleSignatureChange('bendaharaIdLabel', e.target.value)}
+                        className="text-[10px] p-2 border border-slate-200 rounded bg-slate-50 font-bold"
+                      >
+                        <option value="NIS">NIS</option>
+                        <option value="NIP">NIP</option>
+                      </select>
+                      <input type="text" value={signatures.bendaharaNis} onChange={(e) => handleSignatureChange('bendaharaNis', e.target.value)} className="flex-1 text-[10px] p-2 border border-slate-200 rounded" />
+                    </div>
+                  </div>
+
+                  {/* Mengetahui */}
+                  <div className="space-y-2 border-b pb-3 bg-blue-50/30 p-2 rounded-lg">
+                    <label className="text-[10px] font-bold text-blue-600 uppercase italic">Mengetahui (Tengah)</label>
+                    <input type="text" value={signatures.eccJabatan} onChange={(e) => handleSignatureChange('eccJabatan', e.target.value)} className="w-full text-[10px] p-2 border border-blue-100 rounded bg-white font-bold mb-1" />
+                    <input type="text" value={signatures.eccName} onChange={(e) => handleSignatureChange('eccName', e.target.value)} className="w-full text-xs p-2 border border-blue-100 rounded bg-white" />
+                    <div className="flex gap-2">
+                      <select 
+                        value={signatures.eccIdLabel} 
+                        onChange={(e) => handleSignatureChange('eccIdLabel', e.target.value)}
+                        className="text-[10px] p-2 border border-blue-100 rounded bg-white font-bold"
+                      >
+                        <option value="NIS">NIS</option>
+                        <option value="NIP">NIP</option>
+                      </select>
+                      <input type="text" value={signatures.eccNis} onChange={(e) => handleSignatureChange('eccNis', e.target.value)} className="flex-1 text-[10px] p-2 border border-blue-100 rounded bg-white" />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Kota & Tanggal</label>
+                    <input type="text" value={signatures.locationDate} onChange={(e) => handleSignatureChange('locationDate', e.target.value)} className="w-full text-xs p-2 border border-slate-200 rounded" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Menu Tambah Item */}
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h3 className="font-semibold text-slate-800 mb-4 flex items-center gap-2 text-sm">
+                  <i className="fa-solid fa-plus text-emerald-500"></i> Item Baru
+                </h3>
+                <form onSubmit={handleAddItem} className="space-y-3">
+                  <input type="text" required placeholder="Nama barang" value={newItem.name} onChange={(e)=>setNewItem({...newItem, name:e.target.value})} className="w-full text-xs p-2 border border-slate-200 rounded shadow-sm" />
+                  <div className="flex gap-2">
+                    <input type="number" placeholder="Vol" value={newItem.volume} onChange={(e)=>setNewItem({...newItem, volume:e.target.value})} className="w-20 text-xs p-2 border border-slate-200 rounded" />
+                    <input type="text" placeholder="Satuan" value={newItem.satuan} onChange={(e)=>setNewItem({...newItem, satuan:e.target.value})} className="flex-1 text-xs p-2 border border-slate-200 rounded shadow-sm" />
+                  </div>
+                  <input type="number" placeholder="Harga Satuan" value={newItem.unitPrice} onChange={(e)=>setNewItem({...newItem, unitPrice:e.target.value})} className="w-full text-xs p-2 border border-slate-200 rounded shadow-sm" />
+                  <button type="submit" className="w-full py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition-colors">Tambah</button>
+                </form>
+              </div>
+            </aside>
+
+            {/* Paper Preview */}
+            <div className="w-full overflow-x-auto flex justify-center">
+              <div 
+                ref={printRef} id="printable-content"
+                className="print-area font-times bg-white shadow-xl border border-slate-200 p-[20mm]"
+                style={{ width: '210mm', minHeight: '297mm', color: 'black', fontSize: '12pt' }}
+              >
+                {/* Kop Surat Section */}
+                {kopType === 'text' ? (
+                  <div style={{ borderBottom: '4px double black', marginBottom: '24px', paddingBottom: '12px' }}>
+                    <table className="layout-table" width="100%" border="0" cellPadding="0" cellSpacing="0" style={{ border: 'none', borderCollapse: 'collapse' }}>
+                      <tbody>
+                        <tr>
+                          <td width={`${sizeKiri}px`} style={{ textAlign: 'center', verticalAlign: 'middle', border: 'none' }}>
+                            {logoKiri && <img src={logoKiri} style={{ width: `${sizeKiri}px`, maxWidth: '100%', maxHeight: '100px' }} alt="Logo Kiri" />}
+                          </td>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', padding: '0 15px', border: 'none' }}>
+                            <h3 style={{ fontSize: '13pt', margin: 0, textTransform: 'uppercase', fontWeight: 'bold' }}>{kopText.baris1}</h3>
+                            <h3 style={{ fontSize: '14pt', margin: 0, textTransform: 'uppercase', fontWeight: 'bold' }}>{kopText.baris2}</h3>
+                            <h2 style={{ fontSize: '16pt', margin: '4px 0', textTransform: 'uppercase', fontWeight: 'bold' }}>{kopText.baris3}</h2>
+                            <p style={{ fontSize: '10pt', margin: 0, fontStyle: 'italic', whiteSpace: 'pre-wrap' }}>{kopText.alamat}</p>
+                          </td>
+                          <td width={`${sizeKanan}px`} style={{ textAlign: 'center', verticalAlign: 'middle', border: 'none' }}>
+                            {logoKanan && <img src={logoKanan} style={{ width: `${sizeKanan}px`, maxWidth: '100%', maxHeight: '100px' }} alt="Logo Kanan" />}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="w-full mb-6 text-center">
+                    {kopSuratImage && <img src={kopSuratImage} className="w-full" style={{ maxWidth: '100%' }} alt="Kop Surat" />}
+                  </div>
+                )}
+
+                {/* Konten Isi */}
+                <div style={{ marginBottom: '20px', fontSize: '12pt' }}>
+                  <div className="flex gap-2 items-center mb-1" style={{ marginBottom: '4px' }}>
+                    <span className="font-bold">Lampiran : </span>
+                    <input 
+                      type="text" 
+                      value={lampiran} 
+                      onChange={(e) => setLampiran(e.target.value)} 
+                      placeholder="..."
+                      className="border-none p-0 focus:ring-0 w-64 no-print"
+                      style={{ fontSize: '12pt', background: 'transparent' }}
+                    />
+                    <span className="hidden print:inline">{lampiran}</span>
+                  </div>
+                  <p style={{ fontWeight: 'bold', margin: 0 }}>Rincian Dana :</p>
+                </div>
+
+                {/* Table Section */}
+                <table className="data-table" border="1" style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid black', fontSize: '12pt' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f8fafc' }}>
+                      <th style={{ border: '1px solid black', padding: '8px', textAlign: 'center', width: '40px' }}>NO.</th>
+                      <th style={{ border: '1px solid black', padding: '8px', textAlign: 'left' }}>NAMA BARANG</th>
+                      <th style={{ border: '1px solid black', padding: '8px', textAlign: 'center', width: '60px' }}>VOL</th>
+                      <th style={{ border: '1px solid black', padding: '8px', textAlign: 'center', width: '80px' }}>SATUAN</th>
+                      <th style={{ border: '1px solid black', padding: '8px', textAlign: 'right', width: '120px' }}>HARGA</th>
+                      <th style={{ border: '1px solid black', padding: '8px', textAlign: 'right', width: '120px' }}>JUMLAH</th>
+                      <th className="no-print-element" style={{ border: '1px solid black', padding: '8px', textAlign: 'center', width: '50px' }}>AKSI</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.length > 0 ? items.map((item, index) => (
+                      <tr key={item.id}>
+                        <td style={{ border: '1px solid black', padding: '5px', textAlign: 'center' }}>{index + 1}.</td>
+                        <td style={{ border: '1px solid black', padding: '5px' }}>{item.name}</td>
+                        <td style={{ border: '1px solid black', padding: '5px', textAlign: 'center' }}>{item.volume}</td>
+                        <td style={{ border: '1px solid black', padding: '5px', textAlign: 'center' }}>{item.satuan}</td>
+                        <td style={{ border: '1px solid black', padding: '5px', textAlign: 'right' }}>{formatRupiah(item.unitPrice)}</td>
+                        <td style={{ border: '1px solid black', padding: '5px', textAlign: 'right' }}>{formatRupiah(item.totalPrice)}</td>
+                        <td className="no-print-element" style={{ border: '1px solid black', padding: '5px', textAlign: 'center' }}>
+                          <button onClick={() => handleDeleteItem(item.id)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-full transition-colors">
+                            <i className="fa-solid fa-trash"></i>
+                          </button>
+                        </td>
+                      </tr>
+                    )) : (
+                      <tr>
+                        <td colSpan="7" style={{ border: '1px solid black', padding: '20px', textAlign: 'center', color: '#64748b', fontStyle: 'italic' }}>Belum ada item barang.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr style={{ fontWeight: 'bold' }}>
+                      <td colSpan="5" style={{ border: '1px solid black', padding: '8px', textAlign: 'center', textTransform: 'uppercase' }}>TOTAL</td>
+                      <td style={{ border: '1px solid black', padding: '8px', textAlign: 'right' }}>{formatRupiah(grandTotal)}</td>
+                      <td className="no-print-element" style={{ border: '1px solid black', padding: '8px' }}></td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                {/* Signatures Section */}
+                <div style={{ marginTop: '40px', width: '100%', fontSize: '12pt' }}>
+                   <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+                     <p style={{ margin: 0 }}>Hormat Kami,</p>
+                     <p style={{ margin: 0 }}>Panitia Pelaksana</p>
+                   </div>
+                   
+                   <p style={{ textAlign: 'right', marginBottom: '30px' }}>{signatures.locationDate}</p>
+                   
+                   <table className="layout-table" width="100%" border="0" cellPadding="0" cellSpacing="0" style={{ width: '100%', border: 'none', borderCollapse: 'collapse' }}>
+                     <tbody>
+                       <tr>
+                         <td width="50%" align="center" valign="top" style={{ textAlign: 'center', width: '50%', verticalAlign: 'top', border: 'none' }}>
+                            <p style={{ margin: 0 }}>{signatures.ketuaJabatan},</p>
+                            <br /><br /><br /><br />
+                            <p style={{ margin: 0, fontWeight: 'bold', textDecoration: 'underline' }}>{signatures.ketuaName}</p>
+                            <p style={{ margin: 0 }}>{signatures.ketuaIdLabel} {signatures.ketuaNis}</p>
+                         </td>
+                         <td width="50%" align="center" valign="top" style={{ textAlign: 'center', width: '50%', verticalAlign: 'top', border: 'none' }}>
+                            <p style={{ margin: 0 }}>{signatures.bendaharaJabatan},</p>
+                            <br /><br /><br /><br />
+                            <p style={{ margin: 0, fontWeight: 'bold', textDecoration: 'underline' }}>{signatures.bendaharaName}</p>
+                            <p style={{ margin: 0 }}>{signatures.bendaharaIdLabel} {signatures.bendaharaNis}</p>
+                         </td>
+                       </tr>
+                       <tr>
+                         <td colSpan="2" align="center" valign="top" style={{ textAlign: 'center', paddingTop: '40px', border: 'none' }}>
+                            <p style={{ marginBottom: '10px' }}>Mengetahui,</p>
+                            <p style={{ margin: 0 }}>{signatures.eccJabatan},</p>
+                            <br /><br /><br /><br />
+                            <p style={{ margin: 0, fontWeight: 'bold', textDecoration: 'underline' }}>{signatures.eccName}</p>
+                            <p style={{ margin: 0 }}>{signatures.eccIdLabel} {signatures.eccNis}</p>
+                         </td>
+                       </tr>
+                     </tbody>
+                   </table>
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
